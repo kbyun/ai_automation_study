@@ -62,6 +62,67 @@ def 점검() -> bool:
     return True
 
 
+def _날짜문자열(기간: str) -> str | None:
+    """
+    카카오톡 화면이 쓰는 날짜 형식(M/D/YY)으로 바꾼다. 예: 8/24/26
+    "최근" 은 날짜를 지정하지 않는다는 뜻이다.
+    """
+    from datetime import date, timedelta
+    오늘 = date.today()
+    그날 = {"오늘": 오늘,
+            "어제": 오늘 - timedelta(days=1),
+            "그제": 오늘 - timedelta(days=2)}.get(기간)
+    if 그날 is None:
+        return None
+    return f"{그날.month}/{그날.day}/{그날.strftime('%y')}"
+
+
+def 정리해주기(말한방이름: str | None, 기간: str, cli: str | None):
+    """특정 방의 특정 기간 대화를 요약해서 읽어준다."""
+    global 읽어준_방
+    if not 말한방이름:
+        say("어느 방을 정리할까요?")
+        return
+
+    방 = kakao.방_찾기(말한방이름)
+    print(f"[방찾기] 말한이름={말한방이름!r} 글자매칭={방!r} cli={cli!r}")
+    if 방 is None and cli:
+        # ★"커머스"와 "Commerce"는 글자로 이을 수 없다.★ AI에게 목록을 주고 고르게 한다
+        say("방을 찾고 있습니다.")
+        방 = brain.방_고르기_ai(말한방이름, kakao.방목록_이름만(30), cli)
+    if 방 is None:
+        print(f"[방찾기] 실패 — {말한방이름!r} 에 해당하는 방 없음"
+              + ("" if cli else "  (AI CLI 를 찾지 못해 이름 유추를 못 했다)"))
+        say(f"{말한방이름} 이라는 방을 찾지 못했습니다.")
+        return
+
+    print(f"[방] {말한방이름!r} → {방!r}")
+    if not kakao.open_room(방):
+        say(f"{방} 방을 열지 못했습니다.")
+        return
+    읽어준_방 = 방
+
+    날짜 = _날짜문자열(기간)
+    메시지들 = kakao.read_messages(방, count=0, 날짜=날짜)
+    print(f"[읽기] {기간}({날짜 or '전체'}) {len(메시지들)}건")
+    if not 메시지들:
+        say(f"{방} 방에 {기간} 올라온 글이 없습니다.")
+        return
+
+    if not cli:
+        say(f"{방} 방에 {기간} 글이 {len(메시지들)}건 있습니다. 요약하려면 AI가 필요합니다.")
+        return
+
+    say(f"{방} 방 {기간} 대화 {len(메시지들)}건을 정리하고 있습니다.")
+    요약 = brain.요약하기(방, 메시지들, 기간, cli)
+    if not 요약:
+        say("정리하지 못했습니다. 다시 시도해 주세요.")
+        return
+    print(f"[요약]\n{요약}")
+    kakao.우리가_연_방이면_닫기(방)   # ★사용자가 열어 둔 창은 절대 닫지 않는다★
+    say(요약)
+
+
 def 읽어주기(방이름: str, 개수: int = 2):
     global 읽어준_방
     print(f"[열기] {방이름}")
@@ -76,6 +137,7 @@ def 읽어주기(방이름: str, 개수: int = 2):
         say(f"{방이름} 방에 읽을 메시지가 없습니다.")
         return
     say(f"{방이름} 님의 메시지입니다.")
+    kakao.우리가_연_방이면_닫기(방이름)   # ★사용자가 열어 둔 창은 절대 닫지 않는다★
     for m in msgs:
         본문 = m["본문"]
         # ★긴 주소를 그대로 읽으면 한참 걸린다. 사람은 이런 걸 듣고 싶어하지 않는다★
@@ -129,6 +191,9 @@ def 실행(문장: str, cli: str | None):
             return
         say("보냈습니다." if kakao.send_message(읽어준_방, 문안) else "보내지 못했습니다.")
 
+    elif 의도 == "summarize":
+        정리해주기(결과.get("방이름"), 결과.get("기간", "오늘"), cli)
+
     elif 의도 == "cancel":
         say("취소했습니다.")
     else:
@@ -148,6 +213,8 @@ def 상시대기(cli: str | None, 웨이크워드: str = "자비스", 대답: st
         print("  (권한 없이도 글자 명령은 쓸 수 있다:  python jarvis.py --say \"...\")")
         return
 
+    print(f"[자비스] AI CLI = {cli or '없음(규칙만 사용)'}"
+          + (f" · {brain.cli_경로(cli)}" if cli else ""), flush=True)
     _귀 = 귀(VOSK_모델, 웨이크워드=웨이크워드)
     _귀.시작()
     print(f'[자비스] 대기 중 — "{웨이크워드}" 라고 불러 주세요.  (멈추려면 Ctrl+C)', flush=True)
@@ -164,10 +231,17 @@ def 상시대기(cli: str | None, 웨이크워드: str = "자비스", 대답: st
                 say("말씀을 못 들었어요.")
                 continue
             try:
+                _귀.일시정지 = True          # 처리하는 동안에는 듣지 않는다
                 실행(문장, cli)
             except Exception as e:                      # ★한 번 실패해도 죽지 않는다★
                 print("[오류]", type(e).__name__, e, flush=True)
                 say("처리 중 문제가 생겼어요.")
+            finally:
+                # ★처리 중(AI 호출로 수십 초) 쌓인 소리를 반드시 버린다.★
+                #   그러지 않으면 그 소리가 웨이크워드로 오인식돼 엉뚱한 명령이 실행된다(실측).
+                _귀.일시정지 = False
+                time.sleep(0.3)
+                _귀.버리기()
     except KeyboardInterrupt:
         print("\n[자비스] 종료합니다.")
     finally:

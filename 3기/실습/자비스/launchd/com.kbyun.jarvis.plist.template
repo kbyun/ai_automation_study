@@ -16,6 +16,13 @@
     <key>WorkingDirectory</key>
     <string>__프로젝트경로__</string>
 
+    <!-- ★자동 실행은 PATH 가 /usr/bin:/bin 뿐이라 claude·codex 를 못 찾는다★ -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>__홈__/.local/bin:__홈__/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
     <key>RunAtLoad</key>
     <true/>
 
