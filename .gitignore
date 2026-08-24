@@ -34,3 +34,8 @@ node_modules/
 # Temporary files
 *.tmp
 .tmp/
+
+# 자비스 실습 — 가상환경·음성모델·테스트 음원 (수백 MB, 각자 내려받는다)
+.venv/
+3기/실습/자비스/models/
+3기/실습/자비스/testaudio/
