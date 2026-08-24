@@ -39,3 +39,6 @@ node_modules/
 .venv/
 3기/실습/자비스/models/
 3기/실습/자비스/testaudio/
+
+# 자비스 실행 로그
+3기/실습/자비스/logs/

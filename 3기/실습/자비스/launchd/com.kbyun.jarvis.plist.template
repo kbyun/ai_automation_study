@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.kbyun.jarvis</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__프로젝트경로__/.venv/bin/python</string>
+        <string>-u</string>
+        <string>__프로젝트경로__/jarvis.py</string>
+        <string>--listen</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__프로젝트경로__</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- 죽으면 다시 띄우되, 정상 종료(Ctrl+C)했을 때는 다시 띄우지 않는다 -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>__프로젝트경로__/logs/jarvis.log</string>
+    <key>StandardErrorPath</key>
+    <string>__프로젝트경로__/logs/jarvis.err</string>
+</dict>
+</plist>

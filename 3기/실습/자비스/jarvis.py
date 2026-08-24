@@ -8,11 +8,36 @@
 ★음성 모드는 이 파일에 아직 없다.★ 프롬프트 6.3 우선순위 A 를 먼저 끝내고 B 에서 붙인다.
 """
 import argparse
+import os
 import sys
+import time
 
-sys.path.insert(0, ".")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import brain, kakao
-from core.voice_out import say
+from core import voice_out
+
+VOSK_모델 = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "models", "vosk-model-small-ko-0.22")
+
+_귀 = None          # 상시 대기 모드일 때만 채워진다
+
+
+def say(text: str):
+    """
+    ★비서가 말하는 동안에는 마이크 인식을 멈춘다.★
+      그러지 않으면 자기 목소리를 자기가 듣고 무한히 반응한다.
+    """
+    if _귀 is not None:
+        _귀.일시정지 = True
+    try:
+        voice_out.say(text)
+    finally:
+        if _귀 is not None:
+            # ★say 가 끝나도 스피커 소리가 마이크에 조금 남는다.★
+            #  실측: 이 처리가 없으면 비서가 한 "네" 가 다음 명령 앞에 섞여 들어온다.
+            time.sleep(0.35)
+            _귀.버리기()
+            _귀.일시정지 = False
 
 읽어준_방 = None          # "그 문자에 대해 답장해줘" 가 가리키는 대상
 
@@ -25,7 +50,10 @@ def 점검() -> bool:
         return False
     if not kakao.is_trusted():
         say("손쉬운 사용 권한이 필요합니다.")
-        print("★ 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 에서 터미널 앱을 켜 주세요")
+        kakao.request_trust()          # 시스템 설정 목록에 자동으로 등록시킨다
+        print("★ 손쉬운 사용 권한이 없다. 카카오톡을 조작할 수 없다.")
+        print("  시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 에서")
+        print(f"  아래 항목의 스위치를 켜 주세요:\n    {kakao.실행중인_실행파일()}")
         return False
     if not kakao.is_running():
         say("카카오톡을 실행해 주세요.")
@@ -89,8 +117,14 @@ def 실행(문장: str, cli: str | None):
             return
         # ★7장 안전장치 — 보내기 전에 사람에게 확인한다★
         say(f"{읽어준_방} 님께 {문안} 라고 보낼까요?")
-        답 = input("보낼까요? (y/N) ").strip().lower()
-        if 답 != "y":
+        if _귀 is not None:
+            # 음성 모드 — 말로 승인받는다. ★침묵은 승인이 아니다★
+            대답 = _귀.명령_듣기(4.0)
+            print(f"[승인 응답] {대답!r}")
+            승인 = any(k in 대답 for k in ("응", "네", "보내", "그래", "예"))
+        else:
+            승인 = input("보낼까요? (y/N) ").strip().lower() == "y"
+        if not 승인:
             say("보내지 않았습니다.")
             return
         say("보냈습니다." if kakao.send_message(읽어준_방, 문안) else "보내지 못했습니다.")
@@ -101,16 +135,62 @@ def 실행(문장: str, cli: str | None):
         say("잘 못 알아들었어요. 다시 말씀해 주세요.")
 
 
+def 상시대기(cli: str | None, 웨이크워드: str = "자비스", 대답: str = "네"):
+    """
+    ★이름을 부르면 즉시 대답한다. 여기서 AI 를 부르면 대답이 10초 뒤에 나온다.★
+    """
+    global _귀
+    from core.voice_in import 귀, 마이크_되는지
+
+    if not 마이크_되는지():
+        print("★ 마이크가 응답하지 않는다. 권한이 꺼져 있을 가능성이 높다.")
+        print("  시스템 설정 → 개인정보 보호 및 보안 → 마이크 에서 터미널 앱을 켜 주세요.")
+        print("  (권한 없이도 글자 명령은 쓸 수 있다:  python jarvis.py --say \"...\")")
+        return
+
+    _귀 = 귀(VOSK_모델, 웨이크워드=웨이크워드)
+    _귀.시작()
+    print(f'[자비스] 대기 중 — "{웨이크워드}" 라고 불러 주세요.  (멈추려면 Ctrl+C)', flush=True)
+    try:
+        while True:
+            if not _귀.이름_기다리기():
+                continue
+            print("[자비스] 부르셨습니까", flush=True)
+            say(대답)                                   # ★AI 호출 없음. 즉시 대답★
+
+            문장 = _귀.명령_듣기(5.0)
+            print(f"[들은 말] {문장!r}", flush=True)
+            if not 문장.strip():
+                say("말씀을 못 들었어요.")
+                continue
+            try:
+                실행(문장, cli)
+            except Exception as e:                      # ★한 번 실패해도 죽지 않는다★
+                print("[오류]", type(e).__name__, e, flush=True)
+                say("처리 중 문제가 생겼어요.")
+    except KeyboardInterrupt:
+        print("\n[자비스] 종료합니다.")
+    finally:
+        _귀.정지()
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--say", help="글자로 명령을 넣는다 (마이크 없이 테스트할 때)")
     ap.add_argument("--check", action="store_true", help="권한·실행 상태만 점검")
     ap.add_argument("--cli", default="codex", help="codex | claude | none")
+    ap.add_argument("--listen", action="store_true", help="이름을 부를 때까지 상시 대기한다")
+    ap.add_argument("--name", default="자비스", help="비서를 부르는 이름")
+    ap.add_argument("--reply", default="네", help="이름을 불렀을 때 하는 대답")
     a = ap.parse_args()
+
+    _cli = None if a.cli == "none" else brain.사용가능한_cli(a.cli)
 
     if a.check:
         print("점검 결과:", "정상" if 점검() else "문제 있음")
+    elif a.listen:
+        상시대기(_cli, a.name, a.reply)
     elif a.say:
-        실행(a.say, None if a.cli == "none" else brain.사용가능한_cli(a.cli))
+        실행(a.say, _cli)
     else:
         ap.print_help()

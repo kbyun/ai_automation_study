@@ -43,6 +43,30 @@ def is_trusted() -> bool:
     return bool(A.AXIsProcessTrusted())
 
 
+def request_trust() -> bool:
+    """
+    손쉬운 사용 권한을 요청한다. 권한이 없으면 macOS 가 안내 창을 띄우고
+    **이 프로그램을 시스템 설정 목록에 자동으로 넣어 준다**(꺼진 상태로).
+    사용자는 목록에서 스위치만 켜면 된다.
+
+    ★자동 실행(launchd)으로 띄우면 권한 주체가 터미널이 아니라 파이썬 자체가 된다.★
+      그래서 터미널에 권한을 줬어도 자동 실행 때는 다시 받아야 한다.
+      이 함수를 호출해 두지 않으면 사용자는 목록에서 파이썬을 손수 찾아야 하는데,
+      숨은 폴더에 있어서 사실상 찾지 못한다.
+    """
+    try:
+        return bool(A.AXIsProcessTrustedWithOptions({A.kAXTrustedCheckOptionPrompt: True}))
+    except Exception:
+        return is_trusted()
+
+
+def 실행중인_실행파일() -> str:
+    """시스템 설정 목록에서 찾아야 할 실제 실행 파일 경로(안내용)."""
+    import os
+    import sys
+    return os.path.realpath(sys.executable)
+
+
 def blocking_dialog() -> Optional[str]:
     """
     화면을 가로막고 있는 시스템 권한 창이 있으면 그 문구를 돌려준다.
